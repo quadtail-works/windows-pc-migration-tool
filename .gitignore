@@ -1,0 +1,18 @@
+# 外部バイナリ
+DesktopOK.exe
+DesktopOK*.zip
+DesktopOK.ini
+
+# ログ・一時ファイル・バックアップ出力
+Logs/
+*.log
+*.tmp
+*.bak
+BackupData/
+TestWork/
+
+# OS / エディタ生成物
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/

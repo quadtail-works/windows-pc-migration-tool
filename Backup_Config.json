@@ -1,0 +1,63 @@
+﻿{
+  "_説明": [
+    "データ移行ツール（吸い出し Backup_Domain_Common.ps1 / 復元 Restore_Domain_Common.ps1）共通の設定ファイルです。",
+    "バッチ・スクリプトと同じフォルダに配置してください。文字コードは UTF-8 で保存してください。",
+    "変更する場合は、必ずメンテナンスマニュアルの手順（更新前のバックアップ、テスト、展開）に従ってください。",
+    "ProfileFolders: コピー対象のプロファイル内フォルダ。Name は SSD 上のフォルダ名と復元先フォルダ名を兼ねます。",
+    "ProfileFolders.ShellFolderValue: 保存場所の確認（リダイレクト検出）に使うレジストリの値名です（空にすると確認しない）。",
+    "CDriveExcludeFolders: Cドライブ直下のうち、コピーしないフォルダ名（吸い出し時のみ使用）。",
+    "RetryCount / RetryWaitSeconds: コピー失敗時の再試行回数と待ち時間（秒）。",
+    "MultiThreadCount: 同時にコピーするファイル数（robocopy の /MT。1〜128、既定 8）。",
+    "LogRetentionDays: Logs フォルダのファイルを残す日数。",
+    "UsbReserveGB: 吸い出し時、SSD の空き容量チェックで確保しておく余裕（GB）。",
+    "RestoreReserveGB: 復元時、新PCのCドライブの空き容量チェックで確保しておく余裕（GB）。",
+    "LongPathWarnLength: コピー先のパスがこの文字数を超えるファイルを警告します（コピーは継続）。",
+    "BeepOnError: エラー時にビープ音を鳴らすか（true / false）。",
+    "BlockingProcesses: 起動していると警告するアプリ（ProcessName は拡張子なしのプロセス名）。",
+    "ErrorDefinitions: robocopy のエラーコード別の表示メッセージ（\\n で改行）。吸い出し・復元で共通です。"
+  ],
+  "ProfileFolders": [
+    { "Name": "Desktop",   "ShellFolderValue": "Desktop" },
+    { "Name": "Documents", "ShellFolderValue": "Personal" },
+    { "Name": "Pictures",  "ShellFolderValue": "My Pictures" }
+  ],
+  "CDriveExcludeFolders": [
+    "Windows",
+    "Program Files",
+    "Program Files (x86)",
+    "ProgramData",
+    "Users",
+    "PerfLogs",
+    "Recovery",
+    "APS",
+    "inetpub"
+  ],
+  "RetryCount": 1,
+  "RetryWaitSeconds": 1,
+  "MultiThreadCount": 8,
+  "LogRetentionDays": 30,
+  "UsbReserveGB": 2,
+  "RestoreReserveGB": 2,
+  "LongPathWarnLength": 259,
+  "BeepOnError": false,
+  "BlockingProcesses": [
+    { "ProcessName": "OUTLOOK",  "DisplayName": "Outlook" },
+    { "ProcessName": "EXCEL",    "DisplayName": "Excel" },
+    { "ProcessName": "WINWORD",  "DisplayName": "Word" },
+    { "ProcessName": "POWERPNT", "DisplayName": "PowerPoint" },
+    { "ProcessName": "ms-teams", "DisplayName": "Teams" }
+  ],
+  "ErrorDefinitions": {
+    "2":    "ファイルが見つかりません（コピー中に削除・移動された可能性）\n     → 対象アプリを終了し、バッチを再実行してください。",
+    "3":    "パスが見つかりません\n     → コピー中のフォルダ削除・移動、またはパスが長すぎる可能性があります。ログで該当パスを確認してください。",
+    "5":    "アクセス権限が不足（アクセス拒否）\n     → バッチを右クリックし『管理者として実行』しているか確認してください。",
+    "23":   "データエラー（CRC）\n     → コピー元のディスク劣化の可能性があります。該当ファイルを個別に救出してください。",
+    "32":   "他プロセスがファイルを使用中（ロック）\n     → 起動中のアプリ（Outlook, Excel, Word, PowerPoint 等）をすべて終了し、バッチを再実行してください。",
+    "112":  "ディスクの空き容量不足\n     → コピー先（吸い出し時はSSD、復元時は新PCのCドライブ）の空き容量を確保してください。",
+    "121":  "デバイスのタイムアウト\n     → SSD/USBメモリの接続を確認（別ポート・別メディア）し、再実行してください。",
+    "206":  "ファイル名またはパスが長すぎます\n     → 該当フォルダの階層や名前を短くしてから再実行してください。",
+    "223":  "ファイルサイズがコピー先の上限を超えています（FAT32は4GBまで）\n     → exFAT または NTFS でフォーマットしたSSD/USBメモリを使用してください。",
+    "1117": "I/Oデバイスエラー\n     → SSD/USBメモリの接続不良・故障の可能性があります。差し替えて再実行してください。",
+    "1392": "ファイルまたはディレクトリが破損しています\n     → コピー元のディスク状態を確認し、該当ファイルを個別に確認してください。"
+  }
+}
