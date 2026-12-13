@@ -1,4 +1,4 @@
-﻿# =============================================================
+# =============================================================
 #  [New PC] PCデータ復元スクリプト（改修版 v2）
 #
 #  ・設定値は同じフォルダの Backup_Config.json（吸い出しと共通）から読み込む
@@ -352,7 +352,7 @@ if ($UsbRoot -notmatch '^[A-Za-z]:\\$') {
 }
 $UsbDrive = $UsbRoot.Substring(0, 2).ToUpper();
 if ($UsbDrive -eq $env:SystemDrive.ToUpper()) {
-    Exit-WithPause 1 @("【エラー】システムドライブ（$UsbDrive）上から実行されています。", "外付けSSD上の 02_Restore_NewPC.bat から実行してください。");
+    Exit-WithPause 1 @("【エラー】システムドライブ（$UsbDrive）上から実行されています。", "外付けSSD上の 03_Restore_NewPC.bat から実行してください。");
 }
 $UsbDisk = Get-WmiObject -Class Win32_LogicalDisk -Filter "DeviceID = '$UsbDrive'";
 $UsbFileSystem = [string]$UsbDisk.FileSystem;

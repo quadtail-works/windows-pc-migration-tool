@@ -1,6 +1,6 @@
-﻿# =============================================================
+# =============================================================
 #  データ移行ツール（吸い出し・復元）エラー動作テスト用 仕込み・後片付けスクリプト
-#  A〜C は主に吸い出し（01_Backup_OldPC.bat）用。A1〜A6・B1 は復元（02_Restore_NewPC.bat）でも使える。R1・R2 は復元専用
+#  A〜C は主に吸い出し（01_Backup_OldPC.bat）用。A1〜A6・B1 は復元（03_Restore_NewPC.bat）でも使える。R1・R2 は復元専用
 #
 #  配置: 外付けSSD上のツールと同じフォルダ（01_Backup_OldPC.bat / Backup_Config.json と同じ場所）
 #  実行: PowerShell（管理者ではない通常の画面）で
@@ -124,7 +124,7 @@ function Invoke-Scenario([string]$Name) {
         'A4' {
             if (-not (Test-Path -LiteralPath $A4Dir)) { New-Item -ItemType Directory -Path $A4Dir -Force | Out-Null; }
             $copied = @();
-            foreach ($pat in @('01_Backup_OldPC.bat', 'Backup_Domain_Common*.ps1', '02_Restore_NewPC.bat', 'Restore_Domain_Common*.ps1', 'Backup_Config.json')) {
+            foreach ($pat in @('01_Backup_OldPC.bat', 'Backup_Domain_Common*.ps1', '03_Restore_NewPC.bat', 'Restore_Domain_Common*.ps1', 'Backup_Config.json')) {
                 foreach ($f in @(Get-ChildItem -Path (Join-Path $ToolDir $pat) -ErrorAction SilentlyContinue)) {
                     Copy-Item -LiteralPath $f.FullName -Destination $A4Dir -Force;
                     $copied += $f.Name;
@@ -132,7 +132,7 @@ function Invoke-Scenario([string]$Name) {
             }
             if ($copied.Count -eq 0) { throw "コピーするツールが見つかりません: $ToolDir"; }
             Write-Ok ("ツールを {0} にコピーしました: {1}" -f $A4Dir, ($copied -join ', '));
-            Write-Warn "→ $A4Dir\01_Backup_OldPC.bat（復元のテストは 02_Restore_NewPC.bat）を実行してください。";
+            Write-Warn "→ $A4Dir\01_Backup_OldPC.bat（復元のテストは 03_Restore_NewPC.bat）を実行してください。";
         }
         'A5' { Set-ConfigEdit '"Name":\s*"Documents"' '"Name": "Docs"' 'ProfileFolders の Documents を Docs に変更（リダイレクト検出）'; }
         'A6' { Set-ConfigEdit '"UsbReserveGB":\s*\d+' '"UsbReserveGB": 99999' 'UsbReserveGB / RestoreReserveGB を 99999 に変更（容量不足）' '"RestoreReserveGB":\s*\d+' '"RestoreReserveGB": 99999'; }
@@ -195,7 +195,7 @@ function Invoke-Scenario([string]$Name) {
             $fs = [System.IO.File]::Open($target, 'Open', 'ReadWrite', 'None');
             try {
                 Write-Ok "SSD上の dummy_1.txt を更新し、復元先の $target を排他ロックしました。";
-                Write-Warn "→ この画面は開いたまま、別の画面で 02_Restore_NewPC.bat を実行してください（削除確認は N）。";
+                Write-Warn "→ この画面は開いたまま、別の画面で 03_Restore_NewPC.bat を実行してください（削除確認は N）。";
                 Write-Warn "→ 復元が終わったら、この画面で Enter を押すとロックを解除します。";
                 [void][System.Console]::ReadLine();
             } finally {
@@ -209,7 +209,7 @@ function Invoke-Scenario([string]$Name) {
             if (Test-Path -LiteralPath $BackupDataOff) { throw "既に退避済みです: $BackupDataOff（先に Restore を実行してください）"; }
             Rename-Item -LiteralPath $BackupData -NewName (Split-Path -Leaf $BackupDataOff);
             Write-Ok "Backup_Data を一時的に Backup_Data.testoff に名前変更しました（バックアップなしの状態）。";
-            Write-Warn "→ 02_Restore_NewPC.bat を実行してください。終わったら必ず Restore で元に戻してください。";
+            Write-Warn "→ 03_Restore_NewPC.bat を実行してください。終わったら必ず Restore で元に戻してください。";
         }
         'Restore' {
             Restore-Config;

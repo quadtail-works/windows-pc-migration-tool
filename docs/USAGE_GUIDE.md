@@ -10,8 +10,8 @@ USBメモリや外付けSSDに本ツール一式をコピーして使用しま�
 現場で操作するのは、**ルートフォルダにある `01_` ～ `04_` のバッチファイル（`.bat`）のみ**です。`scripts/` フォルダ内のファイルは直接編集しないでください。
 
 - `01_Backup_OldPC.bat` : 旧PCのデータを一括バックアップ
-- `02_Restore_NewPC.bat` : 新PCへデータを一括復元
-- `03_Save_DesktopLayout.bat` : デスクトップアイコン配置のみを保存（`data\DesktopLayout.json` に出力）
+- `03_Restore_NewPC.bat` : 新PCへデータを一括復元
+- `02_Save_DesktopLayout.bat` : デスクトップアイコン配置のみを保存（`data\DesktopLayout.json` に出力）
 - `04_Restore_DesktopLayout.bat` : デスクトップアイコン配置のみを復元（`data\DesktopLayout.json` から読込）
 
 ---
@@ -22,11 +22,11 @@ USBメモリや外付けSSDに本ツール一式をコピーして使用しま�
 1. 旧PCに外付けSSD（またはUSBメモリ）を接続します。
 2. `01_Backup_OldPC.bat` をダブルクリックして実行します。
 3. 画面の案内に従って完了するまで待ちます。
-4. 必要に応じて、デスクトップアイコン配置を単体で保存したい場合は `03_Save_DesktopLayout.bat` を実行します（`data\DesktopLayout.json` が作成されます）。
+4. 必要に応じて、デスクトップアイコン配置を単体で保存したい場合は `02_Save_DesktopLayout.bat` を実行します（`data\DesktopLayout.json` が作成されます）。
 
 ### Step 2: 新PCでの復元
 1. 新PCに同じ外付けSSDを接続します。
-2. `02_Restore_NewPC.bat` をダブルクリックして実行します。
+2. `03_Restore_NewPC.bat` をダブルクリックして実行します。
 3. デスクトップアイコン配置を復元する場合は、`04_Restore_DesktopLayout.bat` を実行します。
 
 ---
@@ -49,7 +49,7 @@ Windowsの「アイコンの自動整列」がオンになっていると、保�
 
 | 症状 | 原因と対処法 |
 | :--- | :--- |
-| **`data\DesktopLayout.json` が見つからないと表示される** | 旧PCで `03_Save_DesktopLayout.bat` が実行されていないか、`data` フォルダにファイルがコピーされていません。旧PCで再実行するか、`data\DesktopLayout.json` を配置してください。 |
+| **`data\DesktopLayout.json` が見つからないと表示される** | 旧PCで `02_Save_DesktopLayout.bat` が実行されていないか、`data` フォルダにファイルがコピーされていません。旧PCで再実行するか、`data\DesktopLayout.json` を配置してください。 |
 | **PowerShell の実行ポリシーエラーが出る** | バッチファイル（`.bat`）経由で実行すれば自動でバイパスされます。`.ps1` ファイルを直接右クリックして実行しないでください。 |
 | **アイコンの位置が元に戻らない** | 復元直後にエクスプローラー（デスクトップ）の更新が反映されていない場合があります。デスクトップをクリックして `F5` キーを押すか、PCを再起動・サインアウトして確認してください。 |
 | **文字化けが発生する** | `.bat` ファイルは Shift-JIS (CP932) + CRLF で保存されています。メモ帳以外で編集・保存して UTF-8 等に変わらないようご注意ください。 |

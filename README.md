@@ -32,7 +32,7 @@ Windows PCの入れ替え・キッティング作業における、ユーザー�
    - `Backup_Config.json` の `ErrorDefinitions` により、`robocopy` の代表的なエラーコード（権限不足・ロック・容量不足・パス長超過・CRCエラー・FAT32 4GB制限など）を日本語の対処法付きで表示
 4. **デスクトップアイコン配置の保存・復元（v1.1 純PowerShellネイティブ実装）**
    - 外部バイナリ（`DesktopOK.exe` 等）を一切使わず、Windows標準の PowerShell + Win32 API のみでアイコン座標を JSON 形式で保存・復元します。
-   - 一括移行（`01_Backup_OldPC.bat` / `02_Restore_NewPC.bat`）に自動組み込みされているほか、単体で使える初心者向けダブルクリック実行バッチ（`03_Save_DesktopLayout.bat` / `04_Restore_DesktopLayout.bat`）も同梱しています。
+   - 一括移行（`01_Backup_OldPC.bat` / `03_Restore_NewPC.bat`）に自動組み込みされているほか、単体で使える初心者向けダブルクリック実行バッチ（`02_Save_DesktopLayout.bat` / `04_Restore_DesktopLayout.bat`）も同梱しています。
 
 ---
 
@@ -41,8 +41,8 @@ Windows PCの入れ替え・キッティング作業における、ユーザー�
 ```text
 windows-pc-migration-tool/
 ├── 01_Backup_OldPC.bat           # 【旧PC用】吸い出し実行バッチ（ダブルクリック / 管理者実行）
-├── 02_Restore_NewPC.bat          # 【新PC用】復元実行バッチ（ダブルクリック / 管理者実行）
-├── 03_Save_DesktopLayout.bat     # 【単体・初心者向け】デスクトップ配置の保存バッチ
+├── 03_Restore_NewPC.bat          # 【新PC用】復元実行バッチ（ダブルクリック / 管理者実行）
+├── 02_Save_DesktopLayout.bat     # 【単体・初心者向け】デスクトップ配置の保存バッチ
 ├── 04_Restore_DesktopLayout.bat  # 【単体・初心者向け】デスクトップ配置の復元バッチ
 ├── scripts/                      # PowerShellスクリプト一式・設定ファイル
 │   ├── Backup_Domain_Common.ps1      # 吸い出し処理のメインロジック（PowerShell）
@@ -78,7 +78,7 @@ windows-pc-migration-tool/
 
 ### 3. 新PCへの復元（リストア）
 1. 新PCに外付けSSDを接続します。
-2. `02_Restore_NewPC.bat` を右クリックし、**「管理者として実行」** します。
+2. `03_Restore_NewPC.bat` を右クリックし、**「管理者として実行」** します。
 3. 画面の案内に従って復元を実行し、完了後にデスクトップやドキュメントが正しく移行されているか確認します。
 
 ---
@@ -98,7 +98,7 @@ windows-pc-migration-tool/
 
 一括移行だけでなく、デスクトップアイコンの配置だけを保存・復元したい場合は、同梱のバッチファイルをダブルクリックするだけで利用できます。
 
-- **旧PCでの保存**: `03_Save_DesktopLayout.bat` をダブルクリックすると、`data\DesktopLayout.json`（配置・解像度・スケーリング情報）が保存されます。
+- **旧PCでの保存**: `02_Save_DesktopLayout.bat` をダブルクリックすると、`data\DesktopLayout.json`（配置・解像度・スケーリング情報）が保存されます。
 - **新PCでの復元**: `data\DesktopLayout.json` を配置した状態で `04_Restore_DesktopLayout.bat` をダブルクリックします。
 
 ### 復元時のご注意と運用のポイント

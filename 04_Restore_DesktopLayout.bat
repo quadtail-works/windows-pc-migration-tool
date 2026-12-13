@@ -11,7 +11,7 @@ if not exist "%~dp0data\DesktopLayout.json" (
     echo [エラー] 配置データファイルが見つかりません:
     echo   %~dp0data\DesktopLayout.json
     echo.
-    echo 先に旧PCで 03_Save_DesktopLayout.bat を実行し、
+    echo 先に旧PCで 02_Save_DesktopLayout.bat を実行し、
     echo 生成された DesktopLayout.json をdata フォルダに配置してください。
     echo.
     pause
