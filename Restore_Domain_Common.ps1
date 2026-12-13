@@ -653,6 +653,18 @@ if (-not $hasErrors) {
     $ExitCode = 2;
 }
 
+# デスクトップアイコン配置の復元（ネイティブ実装）
+$restoreLayoutScript = Join-Path -Path $UsbBaseDir -ChildPath "Restore-DesktopLayout.ps1";
+$layoutInPath = Join-Path -Path $BackupSourceDir -ChildPath "DesktopLayout.json";
+if ((Test-Path -LiteralPath $restoreLayoutScript) -and (Test-Path -LiteralPath $layoutInPath)) {
+    Write-Host "`nデスクトップアイコン配置を復元しています..." -ForegroundColor Cyan;
+    try {
+        & $restoreLayoutScript -InputPath $layoutInPath -Force;
+    } catch {
+        Write-Warning "デスクトップアイコン配置の復元中に警告が発生しました（データ復元自体は完了しています）: $($_.Exception.Message)";
+    }
+}
+
 # -------------------------------------------------------------
 # ④ 安全弁付き：SSD内バックアップデータの削除確認（従来どおり）
 # -------------------------------------------------------------

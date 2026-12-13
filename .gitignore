@@ -10,6 +10,7 @@ Logs/
 *.bak
 BackupData/
 TestWork/
+DesktopLayout.json
 
 # OS / エディタ生成物
 Thumbs.db

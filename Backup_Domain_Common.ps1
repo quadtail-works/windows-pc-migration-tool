@@ -654,6 +654,7 @@ foreach ($line in $logContent) {
 $fatalTargets = @($Targets | Where-Object { $_.ExitCode -ge 0 -and ($_.ExitCode -band 16) });
 $hasErrors = (($OverallRc -band 24) -ne 0) -or ($failedCount -gt 0) -or ($detectedCodes.Count -gt 0);
 
+$ExitCode = 0;
 if (-not $hasErrors) {
     Write-Host "`n【判定結果】正常完了（エラー: 0 件）" -ForegroundColor Green;
     Write-Host "すべての対象データが正常にバックアップされました。" -ForegroundColor Green;
@@ -696,6 +697,18 @@ if (-not $hasErrors) {
         Start-Process notepad.exe -ArgumentList (Format-Argument $targetLog);
     }
     $ExitCode = 2;
+}
+
+# デスクトップアイコン配置の保存（ネイティブ実装）
+$saveLayoutScript = Join-Path -Path $UsbBaseDir -ChildPath "Save-DesktopLayout.ps1";
+if (Test-Path -LiteralPath $saveLayoutScript) {
+    $layoutOutPath = Join-Path -Path $BackupDestBase -ChildPath "DesktopLayout.json";
+    Write-Host "`nデスクトップアイコン配置を保存しています..." -ForegroundColor Cyan;
+    try {
+        & $saveLayoutScript -OutputPath $layoutOutPath;
+    } catch {
+        Write-Warning "デスクトップアイコン配置の保存中に警告が発生しました（データ移行自体は完了しています）: $($_.Exception.Message)";
+    }
 }
 
 Write-Host "`nEnterキーを押して終了してください。" -ForegroundColor Green;
