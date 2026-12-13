@@ -2,6 +2,6 @@
 setlocal
 title PCÉfÅ[É^ïúå≥èàóù
 
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0Restore_Domain_Common.ps1"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\Restore_Domain_Common.ps1"
 
 exit /b %ERRORLEVEL%

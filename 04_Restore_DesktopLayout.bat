@@ -7,18 +7,18 @@ echo   デスクトップアイコンの配置を復元します
 echo ============================================================
 echo.
 
-if not exist "%~dp0DesktopLayout.json" (
+if not exist "%~dp0data\DesktopLayout.json" (
     echo [エラー] 配置データファイルが見つかりません:
-    echo   %~dp0DesktopLayout.json
+    echo   %~dp0data\DesktopLayout.json
     echo.
-    echo 先に旧PCで Save-DesktopLayout.bat を実行し、
-    echo 生成された DesktopLayout.json を同じフォルダに配置してください。
+    echo 先に旧PCで 03_Save_DesktopLayout.bat を実行し、
+    echo 生成された DesktopLayout.json をdata フォルダに配置してください。
     echo.
     pause
     exit /b 1
 )
 
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0Restore-DesktopLayout.ps1" -InputPath "%~dp0DesktopLayout.json"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\Restore-DesktopLayout.ps1" -InputPath "%~dp0data\DesktopLayout.json"
 set "EXIT_CODE=%ERRORLEVEL%"
 
 echo.

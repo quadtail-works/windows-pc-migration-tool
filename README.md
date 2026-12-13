@@ -32,7 +32,7 @@ Windows PCの入れ替え・キッティング作業における、ユーザー�
    - `Backup_Config.json` の `ErrorDefinitions` により、`robocopy` の代表的なエラーコード（権限不足・ロック・容量不足・パス長超過・CRCエラー・FAT32 4GB制限など）を日本語の対処法付きで表示
 4. **デスクトップアイコン配置の保存・復元（v1.1 純PowerShellネイティブ実装）**
    - 外部バイナリ（`DesktopOK.exe` 等）を一切使わず、Windows標準の PowerShell + Win32 API のみでアイコン座標を JSON 形式で保存・復元します。
-   - 一括移行（`01_Backup_OldPC.bat` / `02_Restore_NewPC.bat`）に自動組み込みされているほか、単体で使える初心者向けダブルクリック実行バッチ（`Save-DesktopLayout.bat` / `Restore-DesktopLayout.bat`）も同梱しています。
+   - 一括移行（`01_Backup_OldPC.bat` / `02_Restore_NewPC.bat`）に自動組み込みされているほか、単体で使える初心者向けダブルクリック実行バッチ（`03_Save_DesktopLayout.bat` / `04_Restore_DesktopLayout.bat`）も同梱しています。
 
 ---
 
@@ -42,15 +42,21 @@ Windows PCの入れ替え・キッティング作業における、ユーザー�
 windows-pc-migration-tool/
 ├── 01_Backup_OldPC.bat           # 【旧PC用】吸い出し実行バッチ（ダブルクリック / 管理者実行）
 ├── 02_Restore_NewPC.bat          # 【新PC用】復元実行バッチ（ダブルクリック / 管理者実行）
-├── Save-DesktopLayout.bat        # 【単体・初心者向け】デスクトップ配置の保存バッチ
-├── Restore-DesktopLayout.bat     # 【単体・初心者向け】デスクトップ配置の復元バッチ
-├── Backup_Domain_Common.ps1      # 吸い出し処理のメインロジック（PowerShell）
-├── Restore_Domain_Common.ps1     # 復元処理のメインロジック（PowerShell）
-├── Save-DesktopLayout.ps1        # デスクトップアイコン配置の保存スクリプト
-├── Restore-DesktopLayout.ps1     # デスクトップアイコン配置の復元スクリプト
-├── DesktopLayout_Common.ps1      # デスクトップ配置用 Win32 API 共通ヘルパー
-├── Backup_Config.json            # 対象フォルダ・除外設定・リトライ・エラー定義（UTF-8）
-├── Test-BackupErrorScenario.ps1  # 異常系・エラーシナリオの自動検証スクリプト
+├── 03_Save_DesktopLayout.bat     # 【単体・初心者向け】デスクトップ配置の保存バッチ
+├── 04_Restore_DesktopLayout.bat  # 【単体・初心者向け】デスクトップ配置の復元バッチ
+├── scripts/                      # PowerShellスクリプト一式・設定ファイル
+│   ├── Backup_Domain_Common.ps1      # 吸い出し処理のメインロジック（PowerShell）
+│   ├── Restore_Domain_Common.ps1     # 復元処理のメインロジック（PowerShell）
+│   ├── DesktopLayout_Common.ps1      # デスクトップ配置用 Win32 API 共通ヘルパー
+│   ├── Save-DesktopLayout.ps1        # デスクトップアイコン配置の保存スクリプト
+│   ├── Restore-DesktopLayout.ps1     # デスクトップアイコン配置の復元スクリプト
+│   ├── Test-BackupErrorScenario.ps1  # 異常系・エラーシナリオの自動検証スクリプト
+│   └── Backup_Config.json            # 対象フォルダ・除外設定・リトライ・エラー定義（UTF-8）
+├── data/                         # バックアップデータ・DesktopLayout.json 格納先
+│   └── .gitkeep
+├── docs/                         # 現場担当者向け詳細手順書・運用ガイド
+│   └── USAGE_GUIDE.md
+├── .gitattributes
 ├── .gitignore
 ├── LICENSE                       # MIT License
 └── README.md
@@ -62,7 +68,7 @@ windows-pc-migration-tool/
 
 ### 1. 事前準備
 1. 本リポジトリのファイルを、外付けSSDまたはUSBメモリ（exFAT または NTFS フォーマット推奨）の任意のフォルダにコピーします。
-2. 必要に応じて `Backup_Config.json`（対象フォルダ、除外フォルダ、確保する空き容量など）を調整します。
+2. 必要に応じて `scripts/Backup_Config.json`（対象フォルダ、除外フォルダ、確保する空き容量など）を調整します。
 
 ### 2. 旧PCからの吸い出し（バックアップ）
 1. 旧PCに外付けSSDを接続します。
@@ -79,19 +85,21 @@ windows-pc-migration-tool/
 
 ## テスト・品質保証の工夫（エラーシナリオ自動テスト）
 
-現場で起こり得るトラブルを事前に検証できるよう、`Test-BackupErrorScenario.ps1` を用意しています。
+現場で起こり得るトラブルを事前に検証できるよう、`scripts/Test-BackupErrorScenario.ps1` を用意しています。
 
 - **異常系シナリオの再現**: ファイルロック、アクセス拒否、空き容量不足、ロングパスなどのエラー条件をテスト環境で再現し、期待通りのエラーメッセージ・終了コード・ログが出力されるかを自動検証します。
-- **リグレッション防止**: `Backup_Config.json` や PowerShell スクリプトを改修した際、既存のエラールーティングや判定ロジックが壊れていないかを即座に確認できます。
+- **リグレッション防止**: `scripts/Backup_Config.json` や PowerShell スクリプトを改修した際、既存のエラールーティングや判定ロジックが壊れていないかを即座に確認できます。
 
 ---
 
 ## デスクトップアイコン配置の単体実行・運用ガイド（v1.1）
 
+現場担当者向けの詳しい操作手順やトラブルシューティングは、[運用・操作ガイド（docs/USAGE_GUIDE.md）](docs/USAGE_GUIDE.md) もあわせてご参照ください。
+
 一括移行だけでなく、デスクトップアイコンの配置だけを保存・復元したい場合は、同梱のバッチファイルをダブルクリックするだけで利用できます。
 
-- **旧PCでの保存**: `Save-DesktopLayout.bat` をダブルクリックすると、同じフォルダに `DesktopLayout.json`（配置・解像度・スケーリング情報）が保存されます。
-- **新PCでの復元**: `DesktopLayout.json` を同じフォルダに置いた状態で `Restore-DesktopLayout.bat` をダブルクリックします。
+- **旧PCでの保存**: `03_Save_DesktopLayout.bat` をダブルクリックすると、`data\DesktopLayout.json`（配置・解像度・スケーリング情報）が保存されます。
+- **新PCでの復元**: `data\DesktopLayout.json` を配置した状態で `04_Restore_DesktopLayout.bat` をダブルクリックします。
 
 ### 復元時のご注意と運用のポイント
 1. **「アイコンの自動整列」の自動OFF**

@@ -12,7 +12,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [string]$InputPath = (Join-Path $PSScriptRoot "DesktopLayout.json"),
+    [string]$InputPath = (Join-Path (Split-Path $PSScriptRoot -Parent) "data\DesktopLayout.json"),
     [Alias("NonInteractive")]
     [switch]$Force
 )

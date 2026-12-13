@@ -10,7 +10,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [string]$OutputPath = (Join-Path $PSScriptRoot "DesktopLayout.json")
+    [string]$OutputPath = (Join-Path (Split-Path $PSScriptRoot -Parent) "data\DesktopLayout.json")
 )
 
 $ErrorActionPreference = "Stop"

@@ -11,6 +11,8 @@ Logs/
 BackupData/
 TestWork/
 DesktopLayout.json
+data/*
+!data/.gitkeep
 
 # OS / エディタ生成物
 Thumbs.db
