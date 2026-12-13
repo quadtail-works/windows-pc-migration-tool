@@ -1,10 +1,11 @@
 ﻿# =============================================================
-#  [New PC] PCデータ復元スクリプト（改修版 v2）
+#  [Old PC] PCデータ吸い出しスクリプト（改修版 v2）
 #
-#  ・設定値は同じフォルダの Backup_Config.json（吸い出しと共通）から読み込む
+#  ・設定値は同じフォルダの Backup_Config.json から読み込む
 #  ・Windows PowerShell 2.0 以降で動作するよう記述している
-#  ・SSD上のフォルダ構成（Backup_Data\<ユーザー>\Profile\... / CDrive_Custom\...）は吸い出しスクリプトと共通
-#  ・共通関数は吸い出しスクリプト（Backup_Domain_Common.ps1）と同じ内容。片方を直したらもう片方も同じに直す
+#    （Get-CimInstance / ::new() / -in / -File / ConvertFrom-Json 必須 等を使わない）
+#  ・USB上のフォルダ構成（Backup_Data\<ユーザー>\Profile\... / CDrive_Custom\...）は
+#    復元スクリプト（Restore_Domain_Common.ps1）と互換のため変更しない
 #
 #  終了コード: 0 = 正常完了 / 1 = 事前チェックで中断 / 2 = エラーありで完了
 #
@@ -12,7 +13,7 @@
 #    （変更手順はメンテナンスマニュアルを参照）
 # =============================================================
 
-# ツールのバージョン（吸い出しスクリプトと同じ値にする）
+# ツールのバージョン（復元スクリプトと同じ値にする）
 $ScriptVersion = 'v3.1';
 
 # コンソール出力を日本語Windows標準（CP932/Shift-JIS）に設定して文字脱落を防止
@@ -245,7 +246,7 @@ function Get-RoboState([int]$Code) {
 #  メイン処理
 # =============================================================
 
-# 実行中のSSD（ツール配置場所）のパスを取得（PS2 では $PSScriptRoot が使えないため代替）
+# 実行中のUSBメモリ（ツール配置場所）のパスを取得（PS2 では $PSScriptRoot が使えないため代替）
 $UsbBaseDir = $PSScriptRoot;
 if (Test-Blank $UsbBaseDir) { $UsbBaseDir = Split-Path -Parent $MyInvocation.MyCommand.Definition; }
 
@@ -270,12 +271,13 @@ if ($NativeReady) {
     $hIn = [BackupTool.NativeConsole]::GetStdHandle(-10);
     [uint32]$mode = 0;
     if ([BackupTool.NativeConsole]::GetConsoleMode($hIn, [ref]$mode)) {
+        # ENABLE_QUICK_EDIT_MODE(0x40) を外し、ENABLE_EXTENDED_FLAGS(0x80) を立てる
         [void][BackupTool.NativeConsole]::SetConsoleMode($hIn, [uint32](($mode -band (-bnot 0x40)) -bor 0x80));
     }
 }
 
 # -------------------------------------------------------------
-# 設定ファイルの読み込み（吸い出しと共通の Backup_Config.json）
+# 設定ファイルの読み込み
 # -------------------------------------------------------------
 $ConfigPath = Join-Path -Path $UsbBaseDir -ChildPath 'Backup_Config.json';
 if (-not (Test-Path -LiteralPath $ConfigPath)) {
@@ -286,15 +288,16 @@ try {
 } catch {
     Exit-WithPause 1 @("【エラー】設定ファイルを読み込めません: $ConfigPath", "  $($_.Exception.Message)");
 }
-$requiredKeys = @('ProfileFolders', 'RetryCount', 'RetryWaitSeconds', 'LogRetentionDays', 'LongPathWarnLength', 'BlockingProcesses', 'ErrorDefinitions');
+$requiredKeys = @('ProfileFolders', 'CDriveExcludeFolders', 'RetryCount', 'RetryWaitSeconds', 'LogRetentionDays', 'UsbReserveGB', 'LongPathWarnLength', 'BlockingProcesses', 'ErrorDefinitions');
 $missingKeys = @($requiredKeys | Where-Object { -not $Config.ContainsKey($_) });
 if ($missingKeys.Count -gt 0) {
     Exit-WithPause 1 @("【エラー】設定ファイルに必要な項目がありません: $($missingKeys -join ', ')");
 }
 $ProfileFolders = @($Config['ProfileFolders']);
+$CDriveExclude  = @($Config['CDriveExcludeFolders']);
 $BlockingDefs   = @($Config['BlockingProcesses']);
 $ErrorDefs      = $Config['ErrorDefinitions'];
-# 任意項目（設定ファイルに無い場合は既定値）
+# 任意項目（設定ファイルに無い場合は既定値。旧版の設定ファイルでも動くようにするため）
 $MtCount = 8;
 if ($Config.ContainsKey('MultiThreadCount')) { $MtCount = [int]$Config['MultiThreadCount']; }
 if ($MtCount -lt 1 -or $MtCount -gt 128) {
@@ -302,8 +305,6 @@ if ($MtCount -lt 1 -or $MtCount -gt 128) {
 }
 $BeepOnError = $false;
 if ($Config.ContainsKey('BeepOnError')) { $BeepOnError = [bool]$Config['BeepOnError']; }
-$RestoreReserveGB = 2;
-if ($Config.ContainsKey('RestoreReserveGB')) { $RestoreReserveGB = [int64]$Config['RestoreReserveGB']; }
 
 # robocopy の存在確認
 if (-not (Get-Command robocopy.exe -ErrorAction SilentlyContinue)) {
@@ -311,12 +312,12 @@ if (-not (Get-Command robocopy.exe -ErrorAction SilentlyContinue)) {
 }
 
 # -------------------------------------------------------------
-# 展開先ユーザーとプロファイルの特定（SIDで一意に特定。特定できなければ中断）
+# 対象ユーザーとプロファイルの特定（SIDで一意に特定。特定できなければ中断）
 # -------------------------------------------------------------
 $MySessionId = (Get-Process -Id $PID).SessionId;
 $UserInfo = Get-InteractiveUser;
-if ($null -eq $UserInfo) {
-    Exit-WithPause 1 @("【エラー】サインイン中のユーザーを特定できません（explorer.exe が見つかりません）。", "PCを使う本人のアカウントでサインインした状態で再実行してください。");
+if ($UserInfo -eq $null) {
+    Exit-WithPause 1 @("【エラー】サインイン中のユーザーを特定できません（explorer.exe が見つかりません）。", "対象ユーザーでサインインした状態で再実行してください。");
 }
 $CurrentUserName = $UserInfo.User;
 $UserSid = $UserInfo.Sid;
@@ -332,62 +333,37 @@ if ((Test-Blank $UserProfilePath) -or -not (Test-Path -LiteralPath $UserProfileP
 }
 
 # -------------------------------------------------------------
-# 新PC側のフォルダリダイレクトの検出（標準位置以外なら中断）
+# フォルダリダイレクトの検出（標準位置以外なら中断）
 # -------------------------------------------------------------
 $Redirected = Get-RedirectedFolders $UserSid $UserProfilePath $ProfileFolders;
-$RedirectCheckSkipped = ($null -eq $Redirected);
+$RedirectCheckSkipped = ($null -eq $Redirected);   # 配列との -eq は要素の絞り込みになるため $null を左辺に置く
 if (-not $RedirectCheckSkipped -and $Redirected.Count -gt 0) {
-    $msgs = @("【中断】新PCのフォルダが標準以外の場所に設定されています（フォルダリダイレクト等の可能性）");
+    $msgs = @("【中断】フォルダが標準以外の場所に設定されています（フォルダリダイレクト等の可能性）");
     foreach ($r in $Redirected) { $msgs += "  $r"; }
-    $msgs += "このまま復元すると意図しない場所にデータが戻るため、管理者に確認してください。";
+    $msgs += "管理者に確認してください。";
     Exit-WithPause 1 $msgs;
 }
 
 # -------------------------------------------------------------
-# 実行場所（SSD）の確認
+# バックアップ先（USB）の確認
 # -------------------------------------------------------------
 $UsbRoot = [System.IO.Path]::GetPathRoot($UsbBaseDir);
 if ($UsbRoot -notmatch '^[A-Za-z]:\\$') {
-    Exit-WithPause 1 @("【エラー】ドライブ文字のある外付けSSD等から実行してください（現在: $UsbBaseDir）。");
+    Exit-WithPause 1 @("【エラー】ドライブ文字のあるUSBメモリ等から実行してください（現在: $UsbBaseDir）。");
 }
 $UsbDrive = $UsbRoot.Substring(0, 2).ToUpper();
 if ($UsbDrive -eq $env:SystemDrive.ToUpper()) {
-    Exit-WithPause 1 @("【エラー】システムドライブ（$UsbDrive）上から実行されています。", "外付けSSD上の 02_Restore_NewPC.bat から実行してください。");
+    Exit-WithPause 1 @("【エラー】システムドライブ（$UsbDrive）上から実行されています。", "ツールをUSBメモリにコピーし、USBメモリ上のバッチから実行してください。");
 }
 $UsbDisk = Get-WmiObject -Class Win32_LogicalDisk -Filter "DeviceID = '$UsbDrive'";
+$UsbFreeBytes = [int64]$UsbDisk.FreeSpace;
 $UsbFileSystem = [string]$UsbDisk.FileSystem;
-
-# 復元先（Cドライブ）の空き容量とクラスタサイズ
-$SysDrive = $env:SystemDrive.ToUpper();
-$CDisk = Get-WmiObject -Class Win32_LogicalDisk -Filter "DeviceID = '$SysDrive'";
-$CFreeBytes = [int64]$CDisk.FreeSpace;
-$CVolume = Get-WmiObject -Class Win32_Volume -Filter "DriveLetter = '$SysDrive'" -ErrorAction SilentlyContinue;
+$UsbVolume = Get-WmiObject -Class Win32_Volume -Filter "DriveLetter = '$UsbDrive'" -ErrorAction SilentlyContinue;
 $ClusterSize = [int64]4096;
-if ($CVolume -and $CVolume.BlockSize) { $ClusterSize = [int64]$CVolume.BlockSize; }
+if ($UsbVolume -and $UsbVolume.BlockSize) { $ClusterSize = [int64]$UsbVolume.BlockSize; }
 
-# -------------------------------------------------------------
-# 復元元（SSD内のバックアップデータ）の特定
-# ユーザー名が一致するフォルダが無く、バックアップが1つだけなら自動でそれを使う（従来どおり）
-# -------------------------------------------------------------
-$BackupBase = Join-Path -Path $UsbBaseDir -ChildPath "Backup_Data";
-$BackupSourceDir = Join-Path -Path $BackupBase -ChildPath $CurrentUserName;
-$AutoSelected = $false;
-if (-not (Test-Path -LiteralPath $BackupSourceDir)) {
-    $availableUsers = @(Get-ChildItem -LiteralPath $BackupBase -ErrorAction SilentlyContinue | Where-Object { $_.PSIsContainer });
-    if ($availableUsers.Count -eq 1) {
-        $BackupSourceDir = $availableUsers[0].FullName;
-        $AutoSelected = $true;
-    } elseif ($availableUsers.Count -eq 0) {
-        Exit-WithPause 1 @("【エラー】バックアップデータが見つかりません: $BackupBase", "旧PCで吸い出し（01_Backup_OldPC.bat）が完了しているか確認してください。");
-    } else {
-        $msgs = @("【エラー】ユーザー $CurrentUserName のバックアップデータが見つかりません: $BackupSourceDir", "SSD内に複数のバックアップがあるため、自動では選べません:");
-        foreach ($u in $availableUsers) { $msgs += "  ・$($u.Name)"; }
-        $msgs += "復元するユーザー以外のバックアップを別の場所へ移してから再実行してください。";
-        Exit-WithPause 1 $msgs;
-    }
-}
-
-# ログ保存先の設定
+# バックアップ先およびログ保存先の設定（復元スクリプトと共通の構成）
+$BackupDestBase = Join-Path -Path $UsbBaseDir -ChildPath ("Backup_Data\" + $CurrentUserName);
 $LogDir = Join-Path -Path $UsbBaseDir -ChildPath "Logs";
 if (-not (Test-Path -LiteralPath $LogDir)) {
     New-Item -ItemType Directory -Path $LogDir -Force | Out-Null;
@@ -403,18 +379,20 @@ Get-ChildItem -LiteralPath $LogDir -ErrorAction SilentlyContinue | Where-Object 
 
 $SafeUserName = $CurrentUserName -replace '[\\/:*?"<>|]', '_';
 $Timestamp = Get-Date -Format "yyyyMMdd_HHmmss";
-$LogBaseName = "Restore_" + $SafeUserName + "_" + $Timestamp;
+$LogBaseName = "Backup_" + $SafeUserName + "_" + $Timestamp;
 $LogFile = Join-Path -Path $LogDir -ChildPath ($LogBaseName + ".log");
 $ResultCsv = Join-Path -Path $LogDir -ChildPath ($LogBaseName + "_result.csv");
 $LongPathFile = Join-Path -Path $LogDir -ChildPath ($LogBaseName + "_longpath.txt");
 
+# 管理者権限の確認（管理者なら /B バックアップモードで ACL によるアクセス拒否を回避）
 $IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator);
 
 Write-Host "===================================================" -ForegroundColor Cyan;
-Write-Host " [New PC] PCデータ復元処理を開始します（ツール $ScriptVersion）" -ForegroundColor Cyan;
-Write-Host " 復元元データ    : $BackupSourceDir" -ForegroundColor Yellow;
-Write-Host " 展開先ユーザー  : $($UserInfo.Domain)\$CurrentUserName" -ForegroundColor Yellow;
-Write-Host " 展開先パス      : $UserProfilePath" -ForegroundColor Yellow;
+Write-Host " [Old PC] PCデータ吸い出し処理を開始します（ツール $ScriptVersion）" -ForegroundColor Cyan;
+Write-Host " 対象ユーザー    : $($UserInfo.Domain)\$CurrentUserName" -ForegroundColor Yellow;
+Write-Host " プロファイルパス: $UserProfilePath" -ForegroundColor Yellow;
+Write-Host " バックアップ先  : $BackupDestBase" -ForegroundColor Yellow;
+Write-Host " USB形式         : $UsbFileSystem（クラスタ $ClusterSize バイト）" -ForegroundColor Yellow;
 Write-Host " ログ保存先      : $LogFile" -ForegroundColor Yellow;
 if ($IsAdmin) {
     Write-Host " 実行権限        : 管理者（バックアップモード有効）" -ForegroundColor Yellow;
@@ -422,9 +400,6 @@ if ($IsAdmin) {
     Write-Host " 実行権限        : 一般（アクセス拒否 ERROR 5 が出る場合は『管理者として実行』してください）" -ForegroundColor Magenta;
 }
 Write-Host "===================================================" -ForegroundColor Cyan;
-if ($AutoSelected) {
-    Write-Host "※ユーザー名が一致するバックアップが無いため、SSD内の唯一のバックアップを使用します: $(Split-Path -Leaf $BackupSourceDir)" -ForegroundColor Magenta;
-}
 if ($RedirectCheckSkipped) {
     Write-Host "※フォルダリダイレクトの確認ができませんでした（ユーザーのレジストリを読めません）。" -ForegroundColor Magenta;
 }
@@ -435,7 +410,7 @@ if ($RedirectCheckSkipped) {
 while ($true) {
     $blocking = Get-BlockingProcesses $BlockingDefs $MySessionId;
     if ($blocking.Count -eq 0) { break; }
-    Write-Host "`n【確認】次のアプリが起動しています。ファイルを復元できない原因になります。" -ForegroundColor Magenta;
+    Write-Host "`n【確認】次のアプリが起動しています。ファイルがコピーできない原因になります。" -ForegroundColor Magenta;
     foreach ($b in $blocking) { Write-Host "  ・$b" -ForegroundColor Yellow; }
     Write-Host "アプリを保存して終了してから Enter を押してください。" -ForegroundColor White;
     Write-Host "（バックグラウンドで残り終了できない場合は S を入力して Enter で続行）" -ForegroundColor Gray;
@@ -449,53 +424,70 @@ while ($true) {
 # -------------------------------------------------------------
 # robocopy オプションの組み立て
 # -------------------------------------------------------------
+# 選択条件（事前走査と本番コピーで共通）
 $SelectArgs = @('/E', '/XJ');
 if ($IsAdmin) { $SelectArgs += '/B'; }
-if ($UsbFileSystem -ne 'NTFS') { $SelectArgs += '/FFT'; }   # SSD が FAT32/exFAT の場合、時刻精度差で再実行時に全件再コピーされるのを防ぐ
+if ($UsbFileSystem -ne 'NTFS') { $SelectArgs += '/FFT'; }   # FAT32/exFAT の時刻精度差で再実行時に全件再コピーされるのを防ぐ
+# コピー動作（本番のみ）
 $CopyArgs = @("/R:$([int]$Config['RetryCount'])", "/W:$([int]$Config['RetryWaitSeconds'])", '/NP', '/DCOPY:T', "/MT:$MtCount");
 
 # -------------------------------------------------------------
-# 復元対象の一覧作成（SSD内の Profile\* と CDrive_Custom\* をすべて復元する。従来どおり）
+# コピー対象の一覧作成
 # -------------------------------------------------------------
 $Targets = @();
-$ProfileSource = Join-Path -Path $BackupSourceDir -ChildPath "Profile";
-if (Test-Path -LiteralPath $ProfileSource) {
-    foreach ($d in @(Get-ChildItem -LiteralPath $ProfileSource -ErrorAction SilentlyContinue | Where-Object { $_.PSIsContainer })) {
+$ProfileDest = Join-Path -Path $BackupDestBase -ChildPath "Profile";
+foreach ($f in $ProfileFolders) {
+    $name = [string]$f['Name'];
+    $src = Join-Path -Path $UserProfilePath -ChildPath $name;
+    if (Test-Path -LiteralPath $src) {
         $Targets += New-Object PSObject -Property @{
-            Kind = 'Profile'; Label = $d.Name; Source = $d.FullName; Dest = (Join-Path -Path $UserProfilePath -ChildPath $d.Name);
-            PlannedFiles = [int64]0; PlannedBytes = [int64]0; ExitCode = -1; State = '未実行'; Elapsed = '';
-        };
-    }
-}
-$CustomCSource = Join-Path -Path $BackupSourceDir -ChildPath "CDrive_Custom";
-if (Test-Path -LiteralPath $CustomCSource) {
-    foreach ($d in @(Get-ChildItem -LiteralPath $CustomCSource -ErrorAction SilentlyContinue | Where-Object { $_.PSIsContainer })) {
-        $Targets += New-Object PSObject -Property @{
-            Kind = 'CDrive'; Label = $d.Name; Source = $d.FullName; Dest = (Join-Path -Path ($SysDrive + '\') -ChildPath $d.Name);
+            Kind = 'Profile'; Label = $name; Source = $src; Dest = (Join-Path -Path $ProfileDest -ChildPath $name);
             PlannedFiles = [int64]0; PlannedBytes = [int64]0; ExitCode = -1; State = '未実行'; Elapsed = '';
         };
     }
 }
 if ($Targets.Count -eq 0) {
-    Exit-WithPause 1 @("【エラー】復元するデータがありません（Profile / CDrive_Custom フォルダが空です）。", "  復元元: $BackupSourceDir");
+    Exit-WithPause 1 @("【エラー】プロファイル内に対象フォルダ（$((@($ProfileFolders | ForEach-Object { $_['Name'] })) -join ', ')）が見つかりません。", "  パス: $UserProfilePath");
+}
+
+# Cドライブ直下：隠し・システム属性、ジャンクション、$で始まるフォルダ、および除外リストのフォルダを除外
+$CustomCDest = Join-Path -Path $BackupDestBase -ChildPath "CDrive_Custom";
+$cDirs = @(Get-ChildItem -LiteralPath "C:\" -Force -ErrorAction SilentlyContinue | Where-Object {
+    $_.PSIsContainer -and
+    -not ($_.Attributes -band [System.IO.FileAttributes]::Hidden) -and
+    -not ($_.Attributes -band [System.IO.FileAttributes]::System) -and
+    -not ($_.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -and
+    -not $_.Name.StartsWith('$') -and
+    -not ($CDriveExclude -contains $_.Name)
+});
+foreach ($cDir in $cDirs) {
+    $Targets += New-Object PSObject -Property @{
+        Kind = 'CDrive'; Label = $cDir.Name; Source = $cDir.FullName; Dest = (Join-Path -Path $CustomCDest -ChildPath $cDir.Name);
+        PlannedFiles = [int64]0; PlannedBytes = [int64]0; ExitCode = -1; State = '未実行'; Elapsed = '';
+    };
 }
 
 # -------------------------------------------------------------
-# ① 復元予定データの走査と新PC Cドライブの空き容量チェック（robocopy /L）
+# ① コピー予定データの走査とUSB空き容量のチェック（robocopy /L）
 # -------------------------------------------------------------
-Write-Host "`n>>> [準備] 復元対象を走査中（復元済みの分は除外して計算）..." -ForegroundColor Cyan;
+Write-Host "`n>>> [準備] コピー対象を走査中（前回コピー済みの分は除外して計算）..." -ForegroundColor Cyan;
 
 $totalFiles = [int64]0; $totalBytes = [int64]0; $totalAlloc = [int64]0;
-$allLongPaths = @(); $totalScanErrors = 0;
+$allLongPaths = @(); $allLargeFiles = @(); $totalScanErrors = 0;
+$isFat32 = ($UsbFileSystem -eq 'FAT32');
+$anyDestExists = $false;
+
 foreach ($t in $Targets) {
     Write-Host ("  ・走査中: {0} ..." -f $t.Label) -NoNewline -ForegroundColor Yellow;
-    $est = Get-RoboEstimate $t.Source $t.Dest $SelectArgs $ClusterSize ([int]$Config['LongPathWarnLength']) $false;
+    if (Test-Path -LiteralPath $t.Dest) { $anyDestExists = $true; }
+    $est = Get-RoboEstimate $t.Source $t.Dest $SelectArgs $ClusterSize ([int]$Config['LongPathWarnLength']) $isFat32;
     $t.PlannedFiles = $est.Files;
     $t.PlannedBytes = $est.Bytes;
     $totalFiles += $est.Files;
     $totalBytes += $est.Bytes;
     $totalAlloc += $est.AllocBytes;
     $allLongPaths += $est.LongPaths;
+    $allLargeFiles += $est.LargeFiles;
     $totalScanErrors += $est.ScanErrors;
     if ($est.ExitCode -band 16) {
         Write-Host " [走査失敗]" -ForegroundColor Red;
@@ -504,40 +496,65 @@ foreach ($t in $Targets) {
     }
 }
 
-$requiredBytes = $totalAlloc + ($RestoreReserveGB * 1GB);
-Write-Host (" 復元予定合計          : {0:N0} ファイル / 約 {1}（Cドライブ上の実消費 約 {2}）" -f $totalFiles, (Format-Size $totalBytes), (Format-Size $totalAlloc)) -ForegroundColor Green;
-Write-Host (" 新PC Cドライブ空き容量: 約 {0}" -f (Format-Size $CFreeBytes)) -ForegroundColor Green;
+$requiredBytes = $totalAlloc + ([int64]$Config['UsbReserveGB'] * 1GB);
+Write-Host (" コピー予定合計      : {0:N0} ファイル / 約 {1}（USB上の実消費 約 {2}）" -f $totalFiles, (Format-Size $totalBytes), (Format-Size $totalAlloc)) -ForegroundColor Green;
+Write-Host (" USBメモリ空き容量   : 約 {0}" -f (Format-Size $UsbFreeBytes)) -ForegroundColor Green;
 
-if ($requiredBytes -gt $CFreeBytes) {
+if ($requiredBytes -gt $UsbFreeBytes) {
     Exit-WithPause 1 @(
-        "`n【エラー】新PCのCドライブの空き容量が不足しています！",
-        ("必要容量: 約 {0}（余裕 {1} GB を含む） / 空き容量: 約 {2}" -f (Format-Size $requiredBytes), $RestoreReserveGB, (Format-Size $CFreeBytes)),
-        "復元処理を中断します。"
+        "`n【エラー】USBメモリの空き容量が不足しています！",
+        ("必要容量: 約 {0}（余裕 {1} GB を含む） / 空き容量: 約 {2}" -f (Format-Size $requiredBytes), $Config['UsbReserveGB'], (Format-Size $UsbFreeBytes)),
+        "吸い出し処理を中断します。"
     );
 }
+
 if ($totalFiles -eq 0) {
-    Write-Host " ※新しく復元するファイルはありません（復元済み）。" -ForegroundColor Gray;
+    if ($anyDestExists) {
+        Write-Host " ※新しくコピーするファイルはありません（前回までにコピー済み）。" -ForegroundColor Gray;
+    } else {
+        Write-Host "`n【確認】コピー対象のファイルが 0 件です。対象ユーザーとプロファイルパスを確認してください。" -ForegroundColor Magenta;
+        Write-Host "このまま続行する場合は Enter を押してください（中断する場合はウィンドウを閉じる）。" -ForegroundColor White;
+        [void][System.Console]::ReadLine();
+    }
 }
+
 if ($totalScanErrors -gt 0) {
-    Write-Host (" ※走査時にアクセスできない項目が {0} 件ありました（復元時もエラーになる可能性があります）。" -f $totalScanErrors) -ForegroundColor Magenta;
+    Write-Host (" ※走査時にアクセスできない項目が {0} 件ありました（コピー時もエラーになる可能性があります）。" -f $totalScanErrors) -ForegroundColor Magenta;
 }
+
+# FAT32 で 4GB を超えるファイル（コピー不可）
+if ($allLargeFiles.Count -gt 0) {
+    Write-Host "`n【確認】USBメモリが FAT32 のため、次の 4GB を超えるファイルはコピーできません（エラー 223）。" -ForegroundColor Magenta;
+    foreach ($lf in ($allLargeFiles | Select-Object -First 20)) { Write-Host "  $lf" -ForegroundColor Yellow; }
+    if ($allLargeFiles.Count -gt 20) { Write-Host ("  …ほか {0} 件" -f ($allLargeFiles.Count - 20)) -ForegroundColor Yellow; }
+    Write-Host "exFAT/NTFS のUSBメモリに替えることを推奨します。" -ForegroundColor White;
+    Write-Host "このまま続行する場合は Enter を押してください（中断する場合はウィンドウを閉じる）。" -ForegroundColor White;
+    [void][System.Console]::ReadLine();
+}
+
+# 長いパス（コピーは継続。一覧をログフォルダに保存）
 if ($allLongPaths.Count -gt 0) {
-    $lpLines = @("# 復元先パスが $($Config['LongPathWarnLength']) 文字を超えるファイル（文字数<TAB>コピー元パス）") + $allLongPaths;
+    $lpLines = @("# コピー先パスが $($Config['LongPathWarnLength']) 文字を超えるファイル（文字数<TAB>コピー元パス）") + $allLongPaths;
     [System.IO.File]::WriteAllLines($LongPathFile, [string[]]$lpLines, (New-Object System.Text.UTF8Encoding $true));
-    Write-Host (" ※パスが長いファイルが {0} 件あります（復元は続行します）。エクスプローラーで開けない場合があります。" -f $allLongPaths.Count) -ForegroundColor Magenta;
+    Write-Host (" ※パスが長いファイルが {0} 件あります（コピーは続行します）。復元後にエクスプローラーで開けない場合があります。" -f $allLongPaths.Count) -ForegroundColor Magenta;
     Write-Host "   一覧: $LongPathFile" -ForegroundColor Gray;
 }
 
 # -------------------------------------------------------------
-# ② データ復元実行（スリープ抑止＋経過時間表示）
+# ② データ吸い出し実行（スリープ抑止＋経過時間表示）
 # -------------------------------------------------------------
 $OverallRc = 0;
 $TotalSw = [System.Diagnostics.Stopwatch]::StartNew();
-if ($NativeReady) { [void][BackupTool.NativeConsole]::SetThreadExecutionState([uint32]2147483649); }
+if ($NativeReady) {
+    # ES_CONTINUOUS(0x80000000) | ES_SYSTEM_REQUIRED(0x1)
+    [void][BackupTool.NativeConsole]::SetThreadExecutionState([uint32]2147483649);
+}
 try {
+    $profileTargets = @($Targets | Where-Object { $_.Kind -eq 'Profile' });
+    $cTargets = @($Targets | Where-Object { $_.Kind -eq 'CDrive' });
     $groups = @(
-        @('[1/2] ユーザーデータの復元中...', @($Targets | Where-Object { $_.Kind -eq 'Profile' })),
-        @('[2/2] Cドライブ直下フォルダの復元中...', @($Targets | Where-Object { $_.Kind -eq 'CDrive' }))
+        @('[1/2] ユーザーデータの吸い出し中...', $profileTargets),
+        @('[2/2] Cドライブ直下フォルダの吸い出し中...', $cTargets)
     );
     foreach ($g in $groups) {
         $items = @($g[1]);
@@ -556,9 +573,13 @@ try {
     }
 } finally {
     $TotalSw.Stop();
-    if ($NativeReady) { [void][BackupTool.NativeConsole]::SetThreadExecutionState([uint32]2147483648); }
+    if ($NativeReady) {
+        # ES_CONTINUOUS のみを設定してスリープ抑止を解除
+        [void][BackupTool.NativeConsole]::SetThreadExecutionState([uint32]2147483648);
+    }
 }
 
+# 対象ごとの結果を CSV に保存
 try {
     $Targets | Select-Object Kind, Label, Source, Dest, PlannedFiles, PlannedBytes, ExitCode, State, Elapsed |
         Export-Csv -LiteralPath $ResultCsv -NoTypeInformation -Encoding UTF8;
@@ -570,14 +591,18 @@ try {
 # ③ ログ解析・エラー判定および結果表示
 # -------------------------------------------------------------
 Write-Host "`n===================================================" -ForegroundColor Cyan;
-Write-Host (" 復元処理が完了しました（所要 {0}）。ログを検証中..." -f (Format-Elapsed $TotalSw.Elapsed)) -ForegroundColor Cyan;
+Write-Host (" 転送処理が完了しました（所要 {0}）。ログを検証中..." -f (Format-Elapsed $TotalSw.Elapsed)) -ForegroundColor Cyan;
 Write-Host "===================================================" -ForegroundColor Cyan;
 
 $targetLog = $LogFile;
+
+# ログ内容の取得（バイナリから確実に文字列展開）
 $logContent = @();
 if (Test-Path -LiteralPath $targetLog) {
     try {
         $bytes = [System.IO.File]::ReadAllBytes($targetLog);
+
+        # エンコーディング判定（/UNILOG+ の出力は環境により UTF-16 / ANSI になるため判定する）
         $encoding = [System.Text.Encoding]::GetEncoding(932);
         if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) {
             $encoding = [System.Text.Encoding]::Unicode;
@@ -586,51 +611,70 @@ if (Test-Path -LiteralPath $targetLog) {
         } else {
             $nullCount = 0;
             $sampleLen = [math]::Min($bytes.Length, 1000);
-            for ($i = 0; $i -lt $sampleLen; $i++) { if ($bytes[$i] -eq 0) { $nullCount++; } }
-            if ($nullCount -gt 50) { $encoding = [System.Text.Encoding]::Unicode; }
+            for ($i = 0; $i -lt $sampleLen; $i++) {
+                if ($bytes[$i] -eq 0) { $nullCount++; }
+            }
+            if ($nullCount -gt 50) {
+                $encoding = [System.Text.Encoding]::Unicode;
+            }
         }
-        $logContent = $encoding.GetString($bytes) -split "\r?\n";
+
+        $rawText = $encoding.GetString($bytes);
+        $logContent = $rawText -split "\r?\n";
+
+        # メモ帳で開いた際の文字化けを防止するため、BOM付きUTF-8で再保存
         [System.IO.File]::WriteAllLines($targetLog, [string[]]$logContent, (New-Object System.Text.UTF8Encoding $true));
     } catch {
         $logContent = Get-Content -LiteralPath $targetLog -ErrorAction SilentlyContinue;
     }
 }
 
+# サマリーから「失敗」列の件数を集計（日英両対応）
 $failedCount = 0;
 foreach ($line in $logContent) {
     if ($line -match '^\s*(Dirs|Files|ディレクトリ|ファイル)\s*:\s*\d+\s+\d+\s+\d+\s+\d+\s+(\d+)') {
         $failedCount += [int]$matches[2];
     }
 }
+
+# エラーコードの抽出（重複を除いて出現順に保持）
 $detectedCodes = @();
 $seenCodes = @{};
 foreach ($line in $logContent) {
     if ($line -match '(ERROR|エラー)\s+(\d+)\s*\((0x[0-9a-fA-F]+)\)') {
         $code = $matches[2];
-        if (-not $seenCodes.ContainsKey($code)) { $seenCodes[$code] = $true; $detectedCodes += $code; }
+        if (-not $seenCodes.ContainsKey($code)) {
+            $seenCodes[$code] = $true;
+            $detectedCodes += $code;
+        }
     }
 }
 
+# 判定（終了コードのビット 8/16 も判定に含める）
 $fatalTargets = @($Targets | Where-Object { $_.ExitCode -ge 0 -and ($_.ExitCode -band 16) });
 $hasErrors = (($OverallRc -band 24) -ne 0) -or ($failedCount -gt 0) -or ($detectedCodes.Count -gt 0);
 
+$ExitCode = 0;
 if (-not $hasErrors) {
     Write-Host "`n【判定結果】正常完了（エラー: 0 件）" -ForegroundColor Green;
-    Write-Host "すべての対象データが正常に新PCへ復元されました。" -ForegroundColor Green;
+    Write-Host "すべての対象データが正常にバックアップされました。" -ForegroundColor Green;
     if ($OverallRc -band 4) {
         Write-Host "※コピー元とコピー先で不一致の項目が検出されています（詳細はログを参照）。" -ForegroundColor Yellow;
     }
     $ExitCode = 0;
 } else {
+    # エラー時のビープ音（設定ファイルの BeepOnError で切り替え）
     if ($BeepOnError) { try { [Console]::Beep(1000, 400); } catch { } }
-    Write-Host "`n【警告】復元処理中にエラーが発生しました！" -ForegroundColor Red;
+    Write-Host "`n【警告】処理中にエラーが発生しました！" -ForegroundColor Red;
     Write-Host ("  失敗したファイル/フォルダ: {0} 件 / エラーの種類: {1} 種" -f $failedCount, $detectedCodes.Count) -ForegroundColor Red;
-    Write-Host "一部のファイルが復元できていません。" -ForegroundColor Yellow;
+    Write-Host "一部のファイルがコピーできていません。" -ForegroundColor Yellow;
+
     if ($fatalTargets.Count -gt 0) {
-        Write-Host "`n  ◆ 次のフォルダは致命的エラーのため復元されていません:" -ForegroundColor Red;
-        foreach ($ft in $fatalTargets) { Write-Host ("     ・{0}（{1}）" -f $ft.Label, $ft.Dest) -ForegroundColor Red; }
-        Write-Host "     → SSDの接続・Cドライブの空き容量を確認し、再実行してください。" -ForegroundColor White;
+        Write-Host "`n  ◆ 次のフォルダは致命的エラーのためコピーされていません:" -ForegroundColor Red;
+        foreach ($ft in $fatalTargets) { Write-Host ("     ・{0}（{1}）" -f $ft.Label, $ft.Source) -ForegroundColor Red; }
+        Write-Host "     → USBメモリの接続・書き込み可否を確認し、再実行してください。" -ForegroundColor White;
     }
+
     Write-Host "`n===================================================" -ForegroundColor Yellow;
     Write-Host "【原因別の対処アクション（次にとるべき行動）】" -ForegroundColor White;
     foreach ($c in $detectedCodes) {
@@ -642,51 +686,31 @@ if (-not $hasErrors) {
         }
     }
     Write-Host "---------------------------------------------------" -ForegroundColor Yellow;
-    Write-Host "※復元済みのデータは保持されているため、再実行時は差分のみ高速に処理されます。" -ForegroundColor Gray;
+    Write-Host "※コピー済みのデータは保持されているため、再実行時は差分のみ高速に処理されます。" -ForegroundColor Gray;
     Write-Host "詳細ログ : $targetLog" -ForegroundColor Cyan;
     Write-Host "結果一覧 : $ResultCsv" -ForegroundColor Cyan;
-    Write-Host "対応手順 : 手順書の「エラー発生時の確認手順」を参照" -ForegroundColor White;
+    Write-Host "対応手順 : 手順書の「トラブルシューティング（エラーコード一覧）」を参照" -ForegroundColor White;
     Write-Host "===================================================" -ForegroundColor Yellow;
+
+    # エラー発生時、作業者が探さなくて済むようログをメモ帳で自動オープン
     if (Test-Path -LiteralPath $targetLog) {
         Start-Process notepad.exe -ArgumentList (Format-Argument $targetLog);
     }
     $ExitCode = 2;
 }
 
-# -------------------------------------------------------------
-# ④ 安全弁付き：SSD内バックアップデータの削除確認（従来どおり）
-# -------------------------------------------------------------
-Write-Host "`n---------------------------------------------------" -ForegroundColor Yellow;
-Write-Host "【データクリーンアップ確認】" -ForegroundColor Yellow;
-if ($hasErrors) {
-    Write-Host "※エラーが発生しているため、バックアップの削除は推奨されません！" -ForegroundColor Red;
-}
-Write-Host "外付けSSD/USB内のバックアップデータを削除しますか？" -ForegroundColor White;
-Write-Host "※新PC上で正常にファイルが存在することを確認してから削除してください。" -ForegroundColor Gray;
-Write-Host "  削除対象: $BackupSourceDir" -ForegroundColor Gray;
-Write-Host "---------------------------------------------------" -ForegroundColor Yellow;
-
-$UserInput = Read-Host "削除を実行しますか？ [Y: 削除する / N: 保持する] (既定: N)";
-$logNote = $null;
-if ($UserInput -match '^\s*[yY]\s*$') {
-    Write-Host "`nバックアップデータを削除しています..." -ForegroundColor Cyan;
+# デスクトップアイコン配置の保存（ネイティブ実装）
+$saveLayoutScript = Join-Path -Path $UsbBaseDir -ChildPath "Save-DesktopLayout.ps1";
+if (Test-Path -LiteralPath $saveLayoutScript) {
+    $layoutOutPath = Join-Path -Path $BackupDestBase -ChildPath "DesktopLayout.json";
+    Write-Host "`nデスクトップアイコン配置を保存しています..." -ForegroundColor Cyan;
     try {
-        Remove-Item -LiteralPath $BackupSourceDir -Recurse -Force -ErrorAction Stop;
-        Write-Host "バックアップデータを安全に消去しました。" -ForegroundColor Green;
-        $logNote = "[Cleanup] Backup data ($BackupSourceDir) was successfully deleted by user confirmation.";
+        & $saveLayoutScript -OutputPath $layoutOutPath;
     } catch {
-        Write-Host "【警告】削除中にエラーが発生しました: $($_.Exception.Message)" -ForegroundColor Red;
-        $logNote = "[Cleanup Failed] Could not delete backup data: $($_.Exception.Message)";
+        Write-Warning "デスクトップアイコン配置の保存中に警告が発生しました（データ移行自体は完了しています）: $($_.Exception.Message)";
     }
-} else {
-    Write-Host "`nバックアップデータは削除せず保持しました。" -ForegroundColor Yellow;
-    Write-Host "※別のPCで作業する前に手動で削除するか、上書きにご注意ください。" -ForegroundColor Gray;
-    $logNote = "[Cleanup Skipped] Backup data ($BackupSourceDir) was retained.";
 }
-try {
-    [System.IO.File]::AppendAllText($targetLog, "`r`n$logNote`r`n", (New-Object System.Text.UTF8Encoding $false));
-} catch { }
 
-Write-Host "`nすべての作業が完了しました。Enterキーを押して終了してください。" -ForegroundColor Green;
+Write-Host "`nEnterキーを押して終了してください。" -ForegroundColor Green;
 [void][System.Console]::ReadLine();
 exit $ExitCode;
